@@ -396,6 +396,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 return
             }
             view.layoutSubtreeIfNeeded()
+            view.settleMotion()
 
             guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
                 NSApp.terminate(nil)

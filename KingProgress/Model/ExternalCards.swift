@@ -48,14 +48,19 @@ struct ExternalCard: Identifiable {
     var key: String { "\(client):\(cardID)" }
     var id: String { key }
 
-    /// How much of the linger is left, from 1 down to 0. Nil for a card
-    /// that stays until it is dismissed, which gets no bar.
-    func lingerFraction(at now: Date) -> Double? {
+    /// How much of the linger is left, from 1 down to 0 as it runs out.
+    /// Nil for a card that stays until it is dismissed, which gets no bar.
+    var lingerRamp: Ramp? {
         guard linger > 0 else {
             return nil
         }
-        let left = pausedLeft ?? expiresAt.map { $0.timeIntervalSince(now) } ?? linger
-        return max(0, min(1, left / linger))
+        if let pausedLeft {
+            return .fixed(max(0, min(1, pausedLeft / linger)))
+        }
+        guard let expiresAt else {
+            return .fixed(1)
+        }
+        return Ramp(start: expiresAt.addingTimeInterval(-linger), from: 1, end: expiresAt, to: 0)
     }
 }
 

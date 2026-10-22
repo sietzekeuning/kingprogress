@@ -124,17 +124,11 @@ struct AccentEdge: View {
 /// nothing along the bottom edge, so it is obvious the card is about to go.
 struct LingerBar: View {
     let color: Color
-    let fraction: Double
+    let ramp: Ramp
 
     var body: some View {
-        GeometryReader { proxy in
-            Rectangle()
-                .fill(color)
-                .opacity(0.5)
-                .frame(width: proxy.size.width * fraction, height: 2)
-                .animation(.linear(duration: 0.6), value: fraction)
-        }
-        .frame(height: 2)
+        MotionBar(motion: .ramp(ramp), colors: [color.opacity(0.5)], rounded: false)
+            .frame(height: 2)
     }
 }
 

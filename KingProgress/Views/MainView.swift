@@ -16,7 +16,6 @@ struct MainView: View {
     var initialShowSettings = false
 
     @State private var showSettings = false
-    @State private var clock = Clock()
 
     private let slide = Animation.timingCurve(0.16, 1, 0.3, 1, duration: 0.42)
 
@@ -44,10 +43,6 @@ struct MainView: View {
             Task { @MainActor in fit(height) }
         }
         .onAppear { showSettings = initialShowSettings }
-        .onChange(of: monitor.actions.isEmpty, initial: true) { _, empty in
-            clock.setRunning(!empty)
-        }
-        .onDisappear { clock.setRunning(false) }
     }
 
     private var header: some View {
@@ -102,7 +97,6 @@ struct MainView: View {
                 ForEach(monitor.actions) { action in
                     ActionCard(
                         action: action,
-                        now: clock.now,
                         isMine: isMine(action),
                         theme: monitor.settings.cardTheme,
                         showCommit: monitor.settings.showCommitMessage,

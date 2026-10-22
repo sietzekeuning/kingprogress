@@ -34,7 +34,7 @@ they never get in the way of the window underneath — until you move your curso
 | **Run status for other apps** | KingProgress keeps the status of the runs it sees in a file other apps can read, so a script or another app can wait for the deploy of a commit without a GitHub token of its own. See [Run status for other apps](#run-status-for-other-apps). |
 | **Two looks** | Classic solid cards, or Liquid Glass like the rest of macOS 26, following the system's light or dark appearance (older versions get a frosted stand-in). Pick one under **Cards** in the settings. |
 | **Updates itself** | Sparkle checks for a new version every six hours, downloads it in the background and installs it the next time KingProgress restarts. |
-| **Light on the Mac** | Swift, AppKit and SwiftUI — no browser engine. One process that idles at zero CPU. |
+| **Light on the Mac** | Swift, AppKit and SwiftUI — no browser engine. One process that idles at zero CPU, and leaves its spinners and progress bars to Core Animation, so a card with a run going costs next to nothing either. |
 
 KingProgress used to be an Electron app; version 1.5.0 is the rewrite. Everything works and looks the
 same, it just no longer costs a browser's worth of memory and CPU to show three cards.

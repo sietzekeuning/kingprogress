@@ -169,27 +169,6 @@ extension View {
     }
 }
 
-/// Ticks twice a second while there is something to count, so elapsed
-/// clocks and progress bars move - and stays quiet otherwise.
-@MainActor
-@Observable
-final class Clock {
-    var now = Date()
-    private var timer: Timer?
-
-    func setRunning(_ running: Bool) {
-        if running, timer == nil {
-            now = Date()
-            timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-                Task { @MainActor in self?.now = Date() }
-            }
-        } else if !running, let timer {
-            timer.invalidate()
-            self.timer = nil
-        }
-    }
-}
-
 func formatClock(_ seconds: TimeInterval) -> String {
     let total = max(0, Int(seconds))
     return String(format: "%02d:%02d", total / 60, total % 60)

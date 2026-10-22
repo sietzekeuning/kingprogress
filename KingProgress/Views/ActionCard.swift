@@ -17,7 +17,6 @@ enum StackDragPhase {
 /// the window.
 struct ActionCard: View {
     let action: TrackedRun
-    let now: Date
     let isMine: Bool
     let theme: CardTheme
     /// Whether to show the commit subject line under the workflow.
@@ -129,7 +128,7 @@ struct ActionCard: View {
         .overlay(alignment: .bottom) {
             if isDone {
                 // Countdown to the automatic dismissal of a finished card.
-                LingerBar(color: accent, fraction: lingerFraction)
+                LingerBar(color: accent, ramp: linger)
             }
         }
     }
@@ -231,7 +230,7 @@ struct ActionCard: View {
     private var pill: some View {
         HStack(spacing: 5) {
             if isRunning {
-                PulseDot()
+                PulseDot(color: pillInk)
             }
             Text((action.cancelling && isRunning ? "Cancelling" : state.label).uppercased())
                 .font(.system(size: 10, weight: .bold))
@@ -284,29 +283,32 @@ struct ActionCard: View {
     }
 
     private var track: some View {
-        GeometryReader { proxy in
-            ZStack(alignment: .leading) {
-                Capsule().fill(trackFill)
-
-                if isIndeterminate {
-                    // No history and no jobs yet: show motion instead of a lie.
-                    SweepingFill(accent: accent, width: proxy.size.width * 0.35, travel: proxy.size.width)
-                } else {
-                    Capsule()
-                        .fill(LinearGradient(colors: [accent.mixed(with: .black, fraction: 0.3), accent], startPoint: .leading, endPoint: .trailing))
-                        .frame(width: proxy.size.width * progress)
-                        .shadow(color: accent, radius: 4)
-                        .animation(.linear(duration: 0.6), value: progress)
-                }
-            }
-        }
+        MotionBar(
+            // No history and no jobs yet: show motion instead of a lie.
+            motion: isIndeterminate ? .sweep : .ramp(progress),
+            colors: [accent.mixed(with: .black, fraction: 0.3), accent],
+            glow: accent,
+            track: trackFill
+        )
         .frame(height: 4)
-        .clipShape(Capsule())
     }
 
+    /// The elapsed clock and the time left, which move on every second of a
+    /// run that is going; only they are redrawn when they do.
+    @ViewBuilder
     private var meta: some View {
+        if isRunning, !isQueued {
+            TimelineView(.counting(from: action.startedAt, every: 1)) { context in
+                meta(at: context.date)
+            }
+        } else {
+            meta(at: Date())
+        }
+    }
+
+    private func meta(at now: Date) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            if let elapsedLabel {
+            if let elapsedLabel = elapsedLabel(at: now) {
                 Text(elapsedLabel)
                     .font(.system(size: 10.5, design: .monospaced))
                     .foregroundStyle(elapsedInk)
@@ -321,7 +323,7 @@ struct ActionCard: View {
 
             Spacer(minLength: 0)
 
-            Text(rightLabel)
+            Text(rightLabel(at: now))
                 .lineLimit(1)
                 .truncationMode(.tail)
         }
@@ -341,7 +343,7 @@ struct ActionCard: View {
         String(action.repo.split(separator: "/").last ?? "")
     }
 
-    private var elapsed: TimeInterval {
+    private func elapsed(at now: Date) -> TimeInterval {
         if isDone, let duration = action.duration {
             return duration
         }
@@ -354,25 +356,24 @@ struct ActionCard: View {
 
     // Prefer the time-based estimate (median of the last 3 successful runs)
     // and fall back to how many jobs are done when there is no history yet.
-    private var progress: Double {
+    private var progress: Ramp {
         if isDone {
-            return 1
+            return .fixed(1)
         }
         if isQueued {
-            return 0
+            return .fixed(0)
         }
 
         if let expected, expected > 0 {
-            // Ease out near the end so the bar never claims to be finished early.
-            let raw = elapsed / expected
-            return raw >= 1 ? 0.97 : min(0.97, raw)
+            // Stops at 97% so the bar never claims to be finished early.
+            return Ramp(start: action.startedAt, from: 0, end: action.startedAt.addingTimeInterval(expected * 0.97), to: 0.97)
         }
 
         if action.jobsTotal > 0 {
-            return min(1, Double(action.jobsCompleted) / Double(action.jobsTotal))
+            return .fixed(min(1, Double(action.jobsCompleted) / Double(action.jobsTotal)))
         }
 
-        return 0
+        return .fixed(0)
     }
 
     private var isIndeterminate: Bool {
@@ -395,14 +396,15 @@ struct ActionCard: View {
         return job
     }
 
-    private var elapsedLabel: String? {
+    private func elapsedLabel(at now: Date) -> String? {
         if isQueued {
             return nil
         }
+        let elapsed = elapsed(at: now)
         return isDone ? "Took \(formatDuration(elapsed))" : formatClock(elapsed)
     }
 
-    private var rightLabel: String {
+    private func rightLabel(at now: Date) -> String {
         if isDone {
             return action.jobsTotal > 0 ? "\(action.jobsTotal) jobs" : ""
         }
@@ -413,7 +415,7 @@ struct ActionCard: View {
         let jobs = action.jobsTotal > 0 ? "\(action.jobsCompleted)/\(action.jobsTotal) jobs" : ""
 
         if let expected, expected > 0 {
-            let remaining = expected - elapsed
+            let remaining = expected - elapsed(at: now)
             let eta = remaining > 0 ? "~\(formatDuration(remaining)) left" : "longer than usual"
             return jobs.isEmpty ? eta : "\(eta) · \(jobs)"
         }
@@ -429,66 +431,15 @@ struct ActionCard: View {
 
     // Drains from 1 to 0 over the linger window, so it is obvious the card is
     // about to leave on its own.
-    private var lingerFraction: Double {
+    private var linger: Ramp {
         guard isDone, let completedAt = action.completedAt else {
-            return 1
+            return .fixed(1)
         }
-        let remaining = completedAt.addingTimeInterval(RunMonitor.completedLinger).timeIntervalSince(now)
-        return max(0, min(1, remaining / RunMonitor.completedLinger))
+        return Ramp(start: completedAt, from: 1, end: completedAt.addingTimeInterval(RunMonitor.completedLinger), to: 0)
     }
 }
 
-// MARK: - Bits with their own animation
-
-private struct Spinner: View {
-    let accent: Color
-    @State private var spinning = false
-
-    var body: some View {
-        ZStack {
-            Circle().stroke(accent.opacity(0.16), lineWidth: 1.5)
-            Circle()
-                .trim(from: 0, to: 0.25)
-                .stroke(accent, style: StrokeStyle(lineWidth: 1.5, lineCap: .butt))
-                .rotationEffect(.degrees(spinning ? 360 : 0))
-                .animation(.linear(duration: 0.9).repeatForever(autoreverses: false), value: spinning)
-        }
-        .frame(width: 11, height: 11)
-        .rotationEffect(.degrees(-90))
-        .onAppear { spinning = true }
-    }
-}
-
-private struct PulseDot: View {
-    @State private var pulsing = false
-
-    var body: some View {
-        Circle()
-            .fill(.primary)
-            .frame(width: 5, height: 5)
-            .opacity(pulsing ? 0.35 : 1)
-            .scaleEffect(pulsing ? 0.75 : 1)
-            .animation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true), value: pulsing)
-            .onAppear { pulsing = true }
-    }
-}
-
-private struct SweepingFill: View {
-    let accent: Color
-    let width: CGFloat
-    let travel: CGFloat
-    @State private var sweeping = false
-
-    var body: some View {
-        Capsule()
-            .fill(LinearGradient(colors: [accent.mixed(with: .black, fraction: 0.3), accent], startPoint: .leading, endPoint: .trailing))
-            .frame(width: width)
-            .shadow(color: accent, radius: 4)
-            .offset(x: sweeping ? travel : -width)
-            .animation(.easeInOut(duration: 1.6).repeatForever(autoreverses: false), value: sweeping)
-            .onAppear { sweeping = true }
-    }
-}
+// MARK: - Buttons and glyphs
 
 /// The stop square next to the dismiss cross on a running card. Red only
 /// on hover, so a row of running cards does not look like a row of alarms.

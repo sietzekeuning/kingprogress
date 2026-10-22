@@ -272,7 +272,12 @@ final class RunMonitor {
         // the shared list once it has gone: a run does not lose its clock
         // or its expected duration because a card was dismissed.
         shared.merge(running) { _, card in card }
-        actions = running.values.sorted { $0.startedAt > $1.startedAt }
+        // Most sweeps change nothing on the cards; left alone, the stack
+        // is not redrawn for them.
+        let sorted = running.values.sorted { $0.startedAt > $1.startedAt }
+        if sorted != actions {
+            actions = sorted
+        }
         updateLingerTimer()
         onActionsChanged?()
     }

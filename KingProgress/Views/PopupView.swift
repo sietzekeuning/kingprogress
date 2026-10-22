@@ -68,8 +68,6 @@ struct PopupView: View {
     /// For snapshots: the card drawn as if the cursor were on it.
     var hoverPreview: String? = nil
 
-    @State private var clock = Clock()
-
     private let slide = Animation.timingCurve(0.16, 1, 0.3, 1, duration: 0.42)
 
     private var theme: CardTheme { monitor.settings.cardTheme }
@@ -156,10 +154,6 @@ struct PopupView: View {
         .onPreferenceChange(HitRegionKey.self) { rects in
             Task { @MainActor in regions.rects = rects }
         }
-        .onChange(of: items.isEmpty, initial: true) { _, empty in
-            clock.setRunning(!empty)
-        }
-        .onDisappear { clock.setRunning(false) }
     }
 
     @ViewBuilder
@@ -168,7 +162,6 @@ struct PopupView: View {
         case .run(let action):
             ActionCard(
                 action: action,
-                now: clock.now,
                 isMine: isMine(action),
                 theme: theme,
                 showCommit: monitor.settings.showCommitMessage,
@@ -181,7 +174,6 @@ struct PopupView: View {
         case .card(let card):
             ExternalCardView(
                 card: card,
-                now: clock.now,
                 theme: theme,
                 showsHover: card.key == hoverPreview,
                 onOpen: { cards.open(card.key) },

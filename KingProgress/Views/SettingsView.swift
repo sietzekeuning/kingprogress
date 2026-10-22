@@ -694,22 +694,9 @@ private struct SwitchView: View {
 }
 
 private struct IndeterminateBar: View {
-    @State private var sweeping = false
-
     var body: some View {
-        GeometryReader { proxy in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Theme.border)
-                Capsule()
-                    .fill(Theme.blueStrong)
-                    .frame(width: proxy.size.width * 0.35)
-                    .offset(x: sweeping ? proxy.size.width : -proxy.size.width * 0.35)
-                    .animation(.easeInOut(duration: 1.6).repeatForever(autoreverses: false), value: sweeping)
-            }
-        }
-        .frame(height: 3)
-        .clipShape(Capsule())
-        .onAppear { sweeping = true }
+        MotionBar(motion: .sweep, colors: [Theme.blueStrong], track: Theme.border)
+            .frame(height: 3)
     }
 }
 

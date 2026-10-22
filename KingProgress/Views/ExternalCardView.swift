@@ -14,7 +14,6 @@ struct ExternalCardView: View {
     static let maxActions = 3
 
     let card: ExternalCard
-    let now: Date
     let theme: CardTheme
     /// For snapshots: drawn as if the cursor were on it, so its buttons show.
     var showsHover = false
@@ -48,10 +47,10 @@ struct ExternalCardView: View {
                 AccentEdge(colors: accents)
             }
             .overlay(alignment: .bottom) {
-                if let fraction = card.lingerFraction(at: now) {
+                if let linger = card.lingerRamp {
                     // An edge split between colours has no one colour to
                     // drain in, so that bar is neutral.
-                    LingerBar(color: accents.count == 1 ? accent : ink.soft, fraction: fraction)
+                    LingerBar(color: accents.count == 1 ? accent : ink.soft, ramp: linger)
                 }
             }
             .modifier(CardChrome(theme: theme, hovering: isHovered, tint: accent))
@@ -136,11 +135,14 @@ struct ExternalCardView: View {
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            Text(card.language.age(of: card.date, now: now))
-                .font(.system(size: 10.5))
-                .monospacedDigit()
-                .foregroundStyle(ink.muted)
-                .fixedSize()
+            // Goes up a minute at a time, so it is only redrawn then.
+            TimelineView(.counting(from: card.date, every: 60)) { context in
+                Text(card.language.age(of: card.date, now: context.date))
+            }
+            .font(.system(size: 10.5))
+            .monospacedDigit()
+            .foregroundStyle(ink.muted)
+            .fixedSize()
 
             DismissButton(glass: isGlass, action: onDismiss)
                 .padding(.trailing, -3)
