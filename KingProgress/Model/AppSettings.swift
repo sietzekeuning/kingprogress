@@ -82,6 +82,9 @@ final class AppSettings {
     /// Let other apps on this Mac read the status of the runs in the
     /// watched repositories, through runs.json.
     private(set) var shareRunStatus: Bool
+    /// Keep the stack of cards out of sight until the menu bar icon is
+    /// clicked. The icon counts the running runs in the meantime.
+    private(set) var cardsOnClick: Bool
 
     init() {
         watchedRepos = defaults.stringArray(forKey: "watchedRepos") ?? []
@@ -112,6 +115,7 @@ final class AppSettings {
         }
         showExternalCards = defaults.object(forKey: "showExternalCards") as? Bool ?? true
         shareRunStatus = defaults.object(forKey: "shareRunStatus") as? Bool ?? true
+        cardsOnClick = defaults.object(forKey: "cardsOnClick") as? Bool ?? false
     }
 
     var token: String? {
@@ -179,6 +183,11 @@ final class AppSettings {
     func setShareRunStatus(_ enabled: Bool) {
         shareRunStatus = enabled
         defaults.set(enabled, forKey: "shareRunStatus")
+    }
+
+    func setCardsOnClick(_ enabled: Bool) {
+        cardsOnClick = enabled
+        defaults.set(enabled, forKey: "cardsOnClick")
     }
 
     /// Picking a corner sends the stack there, wherever it was dragged to:

@@ -37,6 +37,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let fitter = WindowFitter()
     private lazy var popup = PopupController(monitor: monitor, cards: cards) { [weak self] url in self?.openGitHub(url) }
     private var snapshotWindow: NSWindow?
+    /// With "cards only on click" on: the stack was opened from the menu
+    /// bar icon and stays up until it is clicked again.
+    private var stackOpened = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installStatusItem()
@@ -44,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         monitor.onActionsChanged = { [weak self] in
             self?.syncPopup()
             self?.shareRuns()
+            self?.updateStatusBadge()
         }
         cards.onChanged = { [weak self] in self?.syncPopup() }
         monitor.onTokenRevoked = { [weak self] in self?.showMainWindow() }
@@ -63,6 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         followCardSetting()
         followShareSetting()
+        followCardsOnClickSetting()
 
         if environment["KINGPROGRESS_DEBUG"] != nil {
             Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
@@ -142,8 +147,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func statusItemClicked() {
         if NSApp.currentEvent?.type == .rightMouseUp {
             showStatusMenu()
+        } else if settings.cardsOnClick {
+            toggleStack()
         } else {
             showMainWindow()
+        }
+    }
+
+    /// "Cards only on click": a click puts the stack up, the next one puts
+    /// it away. With nothing to show there is no stack to open, so the
+    /// click opens the window like it always did.
+    private func toggleStack() {
+        if stackOpened {
+            stackOpened = false
+            popup.hide()
+            return
+        }
+        guard hasCardsToShow else {
+            showMainWindow()
+            return
+        }
+        stackOpened = true
+        syncPopup()
+    }
+
+    /// The runs that are going right now: queued or running.
+    private var activeRunCount: Int {
+        monitor.actions.filter { $0.state.isActive }.count
+    }
+
+    /// The crown with the number of runs going next to it, so a glance at
+    /// the menu bar says whether anything is deploying.
+    private func updateStatusBadge() {
+        guard let button = statusItem?.button else { return }
+        let count = activeRunCount
+        if count > 0 {
+            statusItem.length = NSStatusItem.variableLength
+            button.imagePosition = .imageLeading
+            button.attributedTitle = NSAttributedString(string: "\(count)", attributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold),
+                .baselineOffset: 0.5,
+            ])
+            button.toolTip = count == 1 ? "KingProgress - 1 run going" : "KingProgress - \(count) runs going"
+        } else {
+            button.title = ""
+            button.imagePosition = .imageOnly
+            statusItem.length = NSStatusItem.squareLength
+            button.toolTip = "KingProgress - GitHub Actions Monitor"
         }
     }
 
@@ -151,6 +201,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let menu = NSMenu()
 
         menu.addItem(withTitle: "Show Window", action: #selector(showWindowAction), keyEquivalent: "").target = self
+
+        let onClick = menu.addItem(withTitle: "Show Cards Only on Click", action: #selector(toggleCardsOnClickAction), keyEquivalent: "")
+        onClick.target = self
+        onClick.state = settings.cardsOnClick ? .on : .off
 
         // An update that is on its way, or waiting for a restart, is worth a
         // line here - this menu is the only part of KingProgress that is
@@ -180,6 +234,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func showWindowAction() {
         showMainWindow()
+    }
+
+    @objc private func toggleCardsOnClickAction() {
+        settings.setCardsOnClick(!settings.cardsOnClick)
     }
 
     @objc private func installUpdateAction() {
@@ -251,7 +309,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let windowOpen = mainWindowIsShowing
         popup.scope.includesRuns = !windowOpen
 
-        if !cards.items.isEmpty || (!windowOpen && !monitor.actions.isEmpty) {
+        if settings.cardsOnClick {
+            // Out of sight until the icon is clicked. An opened stack that
+            // ran out of cards closes, so the next card does not pop up
+            // unasked.
+            if stackOpened, hasCardsToShow {
+                popup.show()
+            } else {
+                if stackOpened {
+                    stackOpened = false
+                    popup.hideWhenSettled()
+                } else {
+                    popup.hide()
+                }
+            }
+            return
+        }
+
+        if hasCardsToShow {
             popup.show()
         } else if windowOpen, windowChanged {
             // The window just came up over a stack of runs: it takes over
@@ -260,6 +335,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         } else {
             popup.hideWhenSettled()
         }
+    }
+
+    /// Whether the stack would have anything in it: cards from other apps,
+    /// or runs while the window is not showing them.
+    private var hasCardsToShow: Bool {
+        !cards.items.isEmpty || (!mainWindowIsShowing && !monitor.actions.isEmpty)
+    }
+
+    /// Switching "cards only on click" either way starts from a closed
+    /// stack, and lets the cards that are waiting show up as usual when it
+    /// goes off.
+    private func followCardsOnClickSetting() {
+        _ = withObservationTracking {
+            settings.cardsOnClick
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.followCardsOnClickSetting() }
+        }
+        stackOpened = false
+        syncPopup()
     }
 
     /// Listens on the card socket while "Show cards from other apps" is on.
